@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#101820">
+<title>Pocket Skate</title>
+<style>
+:root{color-scheme:dark;--bg:#101820;--panel:#1a2930;--line:#34464b;--green:#65e6a4;--muted:#a9b8b8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f7f5;font:16px system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:560px;margin:auto;padding:18px;display:grid;gap:13px}
+.hero{background:linear-gradient(145deg,#193a3b,#14232c);border:1px solid #345052;border-radius:20px;padding:20px;text-align:center}
+.eyebrow{font-size:11px;letter-spacing:2px;color:#b9d1c9;font-weight:800}
+.score{font-size:56px;font-weight:900;letter-spacing:-3px;margin:5px 0}
+#status{font-size:13px;color:#d2e4dc;font-weight:800;letter-spacing:1px}
+.meter{height:8px;background:#ffffff25;border-radius:20px;overflow:hidden;margin-top:16px}.meter>div{height:100%;width:0;background:var(--green);transition:width .08s}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}.stat,.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:14px}
+.stat{text-align:center}.stat small{display:block;color:var(--muted);font-size:11px}.stat b{font-size:22px}
+.panel h2{font-size:16px;margin:0 0 9px}.muted{color:var(--muted);font-size:13px;line-height:1.5}
+.trick{text-align:center;padding:18px}.trick strong{display:block;font-size:25px;margin:7px}
+button{border:0;border-radius:13px;padding:14px 12px;font-size:15px;font-weight:800;cursor:pointer}
+.primary{background:var(--green);color:#10221b}.secondary{background:#293c43;color:white;border:1px solid var(--line)}
+.buttons{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+button:disabled{opacity:.5}
+.row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}
+#sensor-values{font:12px ui-monospace,monospace;color:#c3d3d0;overflow-wrap:anywhere}
+.note{font-size:12px;color:var(--muted);line-height:1.5}
+</style>
+</head>
+<body>
+<main>
+ <section class="hero">
+  <div class="eyebrow">POCKET SKATE · MOTION EDITION</div>
+  <div class="score" id="score">0</div>
+  <div id="status">ENABLE MOTION TO START</div>
+  <div class="meter"><div id="meter"></div></div>
+ </section>
+ <section class="stats">
+  <div class="stat"><small>BEST</small><b id="best">0</b></div>
+  <div class="stat"><small>TRICKS</small><b id="count">0</b></div>
+  <div class="stat"><small>COMBO</small><b id="combo">x1</b></div>
+ </section>
+ <section class="panel trick">
+  <div class="eyebrow">LAST TRICK</div>
+  <strong id="last-trick">Nothing yet</strong>
+  <div class="muted" id="points">Land your first trick!</div>
+ </section>
+ <div class="buttons">
+  <button class="primary" id="enable">ENABLE MOTION</button>
+  <button class="secondary" id="reset">RESET SCORE</button>
+ </div>
+ <section class="panel">
+  <h2>Sensor test</h2>
+  <div class="muted" id="sensor-status">Not connected. Tap Enable Motion and allow permission.</div>
+  <div id="sensor-values" style="margin-top:8px">alpha: — · beta: — · gamma: —</div>
+ </section>
+ <section class="panel">
+  <h2>Trick book</h2>
+  <div class="row"><span>Kickflip / Heelflip</span><b>100 pts</b></div>
+  <div class="row"><span>Shove-it / 360 Shove-it</span><b>200 pts</b></div>
+  <div class="row"><span>360 Flip</span><b>500 pts</b></div>
+ </section>
+ <section class="panel">
+  <h2>How to test it</h2>
+  <p class="muted">1. Hold your phone securely over a bed or soft surface, with the screen facing up.</p>
+  <p class="muted">2. Tap Enable Motion and allow access if your browser asks.</p>
+  <p class="muted">3. First try a gentle single rotation, then return the phone to its starting position.</p>
+  <p class="note">This prototype uses orientation sensors and approximate motion patterns. It cannot reliably identify real skateboard tricks from every phone angle yet. Never throw the phone or try flips near people or hard surfaces.</p>
+ </section>
+ <div class="note" id="message" role="status">Tip: open this page in Chrome if another in-app browser blocks motion sensors.</div>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+let score=0,best=0,count=0,combo=0,active=false;
+let prev=null,session=null,lastTrickAt=0,comboTimer=null;
+const wrap=d=>((d+180)%360+360)%360-180;
+function render(){ $('score').textContent=score;$('best').textContent=best;$('count').textContent=count;$('combo').textContent='x'+Math.max(1,combo); }
+function resetSession(){session=null;prev=null;$('meter').style.width='0%';}
+function award(name,pts){
+ const now=Date.now(); if(now-lastTrickAt>2600)combo=0;
+ combo++;lastTrickAt=now;count++;
+ const earned=pts*Math.min(combo,5);score+=earned;best=Math.max(best,score);render();
+ $('last-trick').textContent=name;$('points').textContent='+'+earned+' points · '+combo+' trick combo';
+ $('status').textContent='LANDED!';clearTimeout(comboTimer);
+ comboTimer=setTimeout(()=>{combo=0;render();},2600);
+ setTimeout(()=>{if(active)$('status').textContent='READY FOR NEXT TRICK';},800);
+}
+function onOrientation(e){
+ if(!active)return;
+ const vals=[e.alpha,e.beta,e.gamma];
+ if(vals.some(v=>v===null||!Number.isFinite(v))){$('sensor-status').textContent='Orientation data unavailable on this device/browser.';return;}
+ $('sensor-values').textContent=`alpha: ${e.alpha.toFixed(0)}° · beta: ${e.beta.toFixed(0)}° · gamma: ${e.gamma.toFixed(0)}°`;
+ const now=performance.now();
+ if(!prev){prev={vals,now};return;}
+ const delta=vals.map((v,i)=>wrap(v-prev.vals[i]));
+ prev={vals,now};
+ if(!session){
+   const axis=delta.map(Math.abs);
+   if(Math.max(...axis)<10)return;
+   session={start:now,rotation:[0,0,0],peak:[0,0,0],lastMove:now};
+ }
+ delta.forEach((v,i)=>{session.rotation[i]+=v;session.peak[i]=Math.max(session.peak[i],Math.abs(session.rotation[i]));});
+ if(Math.max(...delta.map(Math.abs))>5)session.lastMove=now;
+ const magnitude=Math.max(...session.rotation.map(Math.abs));
+ $('meter').style.width=Math.min(100,magnitude/360*100)+'%';
+ const elapsed=now-session.start;
+ if(elapsed>3500){resetSession();return;}
+ // Wait until movement settles, then classify the dominant rotation axis.
+ if(now-session.lastMove>450 && elapsed>500){
+   const r=session.rotation.map(Math.abs).sort((a,b)=>b-a);
+   const max=r[0],second=r[1];
+   if(max>245){
+     let name,pts;
+     if(max>300 && second>220){name='360 Flip';pts=500;}
+     else if(max>300){name='360 Shove-it';pts=200;}
+     else if(second>130){name='Shove-it';pts=100;}
+     else{name=session.rotation[1]>=0?'Kickflip':'Heelflip';pts=100;}
+     award(name,pts);
+   } else if(max>105){
+     award(second>70?'Shove-it':'Kickflip',100);
+   }
+   resetSession();
+ }
+}
+async function enable(){
+ try{
+  if(!('DeviceOrientationEvent' in window))throw Error('This browser does not support orientation sensors.');
+  if(typeof DeviceOrientationEvent.requestPermission==='function'){
+   const p=await DeviceOrientationEvent.requestPermission();
+   if(p!=='granted')throw Error('Motion permission was not granted.');
+  }
+  window.addEventListener('deviceorientation',onOrientation,true);
+  active=true;$('enable').disabled=true;$('enable').textContent='MOTION ENABLED';
+  $('status').textContent='MOVE GENTLY TO TEST';$('sensor-status').textContent='Connected. Move the phone gently and watch the readings.';
+  $('message').textContent='If the numbers change, the sensor is working.';
+ }catch(err){$('sensor-status').textContent=err.message;$('message').textContent='Try opening this file in Chrome. If it still fails, the browser or device may block sensor access.';}
+}
+$('enable').addEventListener('click',enable);
+$('reset').addEventListener('click',()=>{score=0;count=0;combo=0;render();$('last-trick').textContent='Nothing yet';$('points').textContent='Land your first trick!';$('status').textContent=active?'READY TO SKATE':'ENABLE MOTION TO START';resetSession();});
+render();
+})();
+</script>
+</body>
+</html>
